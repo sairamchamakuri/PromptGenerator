@@ -1,0 +1,48 @@
+# Secrets & environment
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+
+# Datasets & local app database (excluded from public repository)
+data/**/*.jsonl
+data/**/*.json
+data/*.db
+data/raw_aligned/
+data/raw_aligned_rich/
+data/raw_structured/
+data/cleaned/splits*/
+!data/raw/.gitkeep
+!data/cleaned/.gitkeep
+
+# Model weights, adapters, checkpoints, and caches
+models/
+checkpoints/
+outputs/
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.gguf
+*.ckpt
+*.onnx
+
+# Logs & IDE
+logs/
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
