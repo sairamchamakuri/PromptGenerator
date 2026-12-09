@@ -34,6 +34,7 @@ class SettingsPayload(BaseModel):
 
 class GenerateRequest(BaseModel):
     user_input: str = Field(..., min_length=1, max_length=1000)
+    request_id: str | None = Field(default=None, max_length=64)
 
 
 class RenameHistoryPayload(BaseModel):
@@ -41,8 +42,8 @@ class RenameHistoryPayload(BaseModel):
 
 
 def load_firebase_client_config() -> dict[str, str]:
-    """Load Firebase Web App configuration from local .env without hardcoding."""
-    load_dotenv(PROJECT_ROOT / ".env", override=True)
+    """Load Firebase Web App configuration from local .env without overriding explicit env vars."""
+    load_dotenv(PROJECT_ROOT / ".env", override=False)
     cfg = {
         "apiKey": os.getenv("FIREBASE_API_KEY", "").strip(),
         "authDomain": os.getenv("FIREBASE_AUTH_DOMAIN", "").strip(),
@@ -65,32 +66,36 @@ def create_app(
     base_model: str = DEFAULT_BASE_MODEL,
     adapter_dir: Path = DEFAULT_ADAPTER_DIR,
     precision: str = "auto",
+    open_url: str | None = None,
 ) -> FastAPI:
     """Create the FastAPI application backed by PromptGeneratorEngine and Firebase Auth."""
     state: dict[str, Any] = {}
     store = AuthStore()
+    firebase_cfg = load_firebase_client_config()
     http_adapter = google_requests.Request()
     active_stops: dict[int, threading.Event] = {}
     stops_lock = threading.Lock()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        print(f"Loading local fine-tuned model ({precision}) from {adapter_dir}...")
-        engine = PromptGeneratorEngine(
-            base_model=base_model,
-            adapter_dir=adapter_dir,
-            precision=precision,
-        )
-        state["engine"] = engine
-        print(f"Engine ready: {json.dumps(engine.get_status())}")
+        if "engine" not in state:
+            print(f"Loading local fine-tuned model ({precision}) from {adapter_dir}...")
+            engine = PromptGeneratorEngine(
+                base_model=base_model,
+                adapter_dir=adapter_dir,
+                precision=precision,
+            )
+            state["engine"] = engine
+            print(f"Engine ready: {json.dumps(engine.get_status())}")
+        if open_url:
+            webbrowser.open(open_url)
         yield
         state.clear()
 
     app = FastAPI(title="Professional AI Prompt Generator", lifespan=lifespan)
 
     def require_firebase_user(authorization: str | None) -> dict[str, Any]:
-        cfg = load_firebase_client_config()
-        if not is_firebase_configured(cfg):
+        if not is_firebase_configured(firebase_cfg):
             raise HTTPException(
                 status_code=503,
                 detail="Firebase is not configured in .env (FIREBASE_API_KEY, FIREBASE_AUTH_DOMAIN, FIREBASE_PROJECT_ID).",
@@ -101,7 +106,7 @@ def create_app(
         raw_token = authorization.split(" ", 1)[1].strip()
         try:
             claims = id_token.verify_firebase_token(
-                raw_token, http_adapter, audience=cfg["projectId"]
+                raw_token, http_adapter, audience=firebase_cfg["projectId"]
             )
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=401, detail=f"Invalid Firebase token: {exc}") from exc
@@ -132,11 +137,10 @@ def create_app(
 
     @app.get("/api/auth/config")
     def auth_config() -> dict[str, Any]:
-        cfg = load_firebase_client_config()
-        enabled = is_firebase_configured(cfg)
+        enabled = is_firebase_configured(firebase_cfg)
         return {
             "enabled": enabled,
-            "firebaseConfig": cfg if enabled else None,
+            "firebaseConfig": firebase_cfg if enabled else None,
         }
 
     @app.get("/api/auth/me")
@@ -244,7 +248,15 @@ def create_app(
                 if stop_event.is_set():
                     yield f"data: {json.dumps({'type': 'stopped', 'prompt': full_text})}\n\n"
                     return
-                item = store.add_history(user["id"], req.user_input, full_text)
+                if not full_text:
+                    yield f"data: {json.dumps({'type': 'error', 'message': 'Model returned an empty response.'})}\n\n"
+                    return
+                item = store.add_history(
+                    user["id"],
+                    req.user_input,
+                    full_text,
+                    request_id=req.request_id,
+                )
                 yield (
                     "data: "
                     + json.dumps(
@@ -259,7 +271,6 @@ def create_app(
             except Exception as exc:  # noqa: BLE001
                 yield f"data: {json.dumps({'type': 'error', 'message': str(exc)})}\n\n"
             finally:
-                stop_event.set()
                 with stops_lock:
                     if active_stops.get(user["id"]) is stop_event:
                         active_stops.pop(user["id"], None)
@@ -282,13 +293,13 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    open_url = f"http://{args.host}:{args.port}" if args.open_browser else None
     app = create_app(
         base_model=args.base_model,
         adapter_dir=args.adapter_dir,
         precision=args.precision,
+        open_url=open_url,
     )
-    if args.open_browser:
-        webbrowser.open(f"http://{args.host}:{args.port}")
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 

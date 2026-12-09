@@ -600,7 +600,9 @@
     }
 
     .stage.chat-mode {
+      align-items: flex-start;
       justify-content: space-between;
+      padding: 12px 32px 28px 28px;
     }
 
     .greeting {
@@ -637,8 +639,8 @@
       display: none;
       position: relative;
       width: 100%;
-      max-width: 820px;
-      padding: 6px 8px 14px;
+      max-width: 1240px;
+      padding: 6px 4px 14px;
       background: rgba(11, 13, 19, 0.92);
       border-bottom: 1px solid rgba(255, 255, 255, 0.06);
       z-index: 8;
@@ -674,15 +676,15 @@
           rgba(11, 13, 19, 0) 100%);
     }
 
-    /* Fixed-size Scrollable Chat Feed (kept at max-width 820px even when sidebar collapses) */
+    /* Fixed-size Scrollable Chat Feed (wide rectangular breadth in chat-mode) */
     .chat-feed {
       display: none;
       width: 100%;
-      max-width: 820px;
+      max-width: 1240px;
       flex: 1;
       min-height: 0;
       overflow-y: auto;
-      padding: 26px 8px 24px;
+      padding: 26px 8px 24px 0;
       flex-direction: column;
       gap: 28px;
     }
@@ -748,6 +750,7 @@
       align-items: center;
       gap: 6px;
       padding-right: 6px;
+      user-select: none;
     }
 
     .msg-action-btn {
@@ -899,7 +902,7 @@
       }
     }
 
-    /* Input Pill + Right Send Arrow (never stretched when sidebar hides) */
+    /* Input Pill + Right Send Arrow (centered 820px in home, wide 1240px in chat) */
     .composer-wrap {
       width: 100%;
       max-width: 820px;
@@ -907,6 +910,10 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
+    }
+
+    .stage.chat-mode .composer-wrap {
+      max-width: 1240px;
     }
 
     .composer {
@@ -1190,7 +1197,7 @@
           <button id="sidebarToggleBtn" class="sidebar-toggle-btn" type="button" title="Close History Panel"
             aria-label="Close History Panel">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="3" y1="6" x2="21" y2="6"></line>
               <line x1="3" y1="12" x2="21" y2="12"></line>
               <line x1="3" y1="18" x2="21" y2="18"></line>
@@ -1203,7 +1210,7 @@
         <div class="sidebar-title">History</div>
         <button id="newPromptBtn" class="new-btn" type="button">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-            stroke-linecap="round" stroke-linejoin="round">
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="12" y1="5" x2="12" y2="19"></line>
             <line x1="5" y1="12" x2="19" y2="12"></line>
           </svg>
@@ -1232,7 +1239,7 @@
         <button id="sidebarOpenBtn" class="sidebar-toggle-btn" type="button" title="Open History Panel"
           aria-label="Open History Panel">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="3" y1="6" x2="21" y2="6"></line>
             <line x1="3" y1="12" x2="21" y2="12"></line>
             <line x1="3" y1="18" x2="21" y2="18"></line>
@@ -1259,7 +1266,7 @@
             <textarea id="userInput" rows="1" placeholder="Ask what you need..."></textarea>
             <button id="sendBtn" class="send-btn" type="button" title="Send">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
-                stroke-linecap="round" stroke-linejoin="round">
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <line x1="12" y1="19" x2="12" y2="5"></line>
                 <polyline points="5 12 12 5 19 12"></polyline>
               </svg>
@@ -1427,13 +1434,13 @@
 
     const SEND_ARROW_SVG = `
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
-        stroke-linecap="round" stroke-linejoin="round">
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <line x1="12" y1="19" x2="12" y2="5"></line>
         <polyline points="5 12 12 5 19 12"></polyline>
       </svg>`;
 
     const STOP_SQUARE_SVG = `
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <rect x="5" y="5" width="14" height="14" rx="2.5"></rect>
       </svg>`;
 
@@ -1562,20 +1569,20 @@
 
     const COPY_ICON_SVG = `
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-        stroke-linecap="round" stroke-linejoin="round">
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
         <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
       </svg>`;
 
     const CHECK_ICON_SVG = `
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
-        stroke-linecap="round" stroke-linejoin="round">
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <polyline points="20 6 9 17 4 12"></polyline>
       </svg>`;
 
     const PEN_ICON_SVG = `
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-        stroke-linecap="round" stroke-linejoin="round">
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 20h9"></path>
         <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
       </svg>`;
@@ -1755,7 +1762,8 @@
       }
     }
 
-    function applyUserState(user) {
+    function applyUserState(user, { preserveSession = false } = {}) {
+      const sameUser = Boolean(currentUser && currentUser.uid === user.uid);
       currentUser = user;
       authScreen.style.display = "none";
       appShell.classList.add("visible");
@@ -1764,8 +1772,10 @@
       tempVal.textContent = Number(user.settings.temperature).toFixed(2);
       tokSlider.value = user.settings.max_new_tokens;
       tokVal.textContent = user.settings.max_new_tokens;
-      enterHomeMode();
-      loadHistory();
+      if (!preserveSession || !sameUser) {
+        enterHomeMode();
+        loadHistory();
+      }
     }
 
     function showAuthScreen() {
@@ -1934,7 +1944,7 @@
         menuBtn.title = "Rename or Delete";
         menuBtn.setAttribute("aria-label", "History options");
         menuBtn.innerHTML = `
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <circle cx="12" cy="5" r="2"></circle>
             <circle cx="12" cy="12" r="2"></circle>
             <circle cx="12" cy="19" r="2"></circle>
@@ -1974,14 +1984,22 @@
             showAuthScreen();
             return;
           }
+          const isSameUid = Boolean(currentUser && currentUser.uid === fbUser.uid);
+          if (isSameUid && isGenerating) {
+            return;
+          }
+          let syncStatus = 200;
           try {
             const meRes = await fetch("/api/auth/me", { headers: await authHeaders() });
+            syncStatus = meRes.status;
             const meData = await meRes.json();
             if (!meRes.ok) throw new Error(meData.detail || "Session sync failed");
-            applyUserState(meData.user);
+            applyUserState(meData.user, { preserveSession: isSameUid });
           } catch (err) {
-            authError.textContent = err.message;
-            showAuthScreen();
+            if (!isSameUid || syncStatus === 401) {
+              authError.textContent = err.message;
+              showAuthScreen();
+            }
           }
         });
       } catch (err) {
@@ -2118,15 +2136,45 @@
       let targetText = "";
       let shownLen = 0;
       let rafId = null;
+      let timerId = null;
+      let renderScheduled = false;
       let streamFinished = false;
+      let doneReceived = false;
       let finalPromptText = null;
+      const requestId = (typeof crypto !== "undefined" && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       let lastTs = 0;
       let timeBudget = 0;
       let revealStarted = false;
+      let resolveDrain = null;
+      const drainPromise = new Promise((resolve) => {
+        resolveDrain = resolve;
+      });
       const INITIAL_BUFFER_CHARS = 16;
 
       bodyPre.textContent = "";
       bodyPre.classList.add("typing");
+
+      const finishDrain = () => {
+        if (resolveDrain) {
+          const done = resolveDrain;
+          resolveDrain = null;
+          done();
+        }
+      };
+
+      const cancelPendingRender = () => {
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        if (timerId !== null) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
+        renderScheduled = false;
+      };
 
       const isNearBottom = () =>
         chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight < 120;
@@ -2143,28 +2191,35 @@
       };
 
       const finalizeTextView = () => {
-        if (runId !== currentGenerationRunId) return;
+        if (runId !== currentGenerationRunId) {
+          finishDrain();
+          return;
+        }
+        cancelPendingRender();
         bodyPre.classList.remove("typing");
         bodyPre.textContent = finalPromptText !== null ? finalPromptText : targetText;
         chatFeed.scrollTop = chatFeed.scrollHeight;
+        finishDrain();
       };
 
-      const pumpReveal = (ts = 0) => {
-        rafId = null;
+      const stepReveal = (ts = 0) => {
+        renderScheduled = false;
+        cancelPendingRender();
         if (runId !== currentGenerationRunId) {
           bodyPre.classList.remove("typing");
+          finishDrain();
           return;
         }
         const backlog = targetText.length - shownLen;
         if (!revealStarted && !streamFinished && backlog < INITIAL_BUFFER_CHARS) {
           lastTs = ts || performance.now();
-          rafId = requestAnimationFrame(pumpReveal);
+          scheduleReveal();
           return;
         }
         if (backlog > 0) {
           revealStarted = true;
           const now = ts || performance.now();
-          const dt = lastTs ? Math.min(80, Math.max(0, now - lastTs)) : 16;
+          const dt = lastTs ? Math.min(200, Math.max(0, now - lastTs)) : 16;
           lastTs = now;
           timeBudget += dt;
 
@@ -2181,7 +2236,7 @@
             bodyPre.textContent = targetText.slice(0, shownLen);
             if (stick) chatFeed.scrollTop = chatFeed.scrollHeight;
           }
-          rafId = requestAnimationFrame(pumpReveal);
+          scheduleReveal();
         } else if (streamFinished) {
           finalizeTextView();
         } else {
@@ -2191,8 +2246,27 @@
       };
 
       const scheduleReveal = () => {
-        if (rafId === null) {
-          rafId = requestAnimationFrame(pumpReveal);
+        if (renderScheduled || runId !== currentGenerationRunId) return;
+        renderScheduled = true;
+        // Timer fallback keeps text rendering alive when browser occlusion/background pauses rAF.
+        const fallbackDelay = document.hidden ? 30 : 48;
+        timerId = setTimeout(() => {
+          timerId = null;
+          if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+          stepReveal(performance.now());
+        }, fallbackDelay);
+        if (!document.hidden) {
+          rafId = requestAnimationFrame((ts) => {
+            rafId = null;
+            if (timerId !== null) {
+              clearTimeout(timerId);
+              timerId = null;
+            }
+            stepReveal(ts);
+          });
         }
       };
 
@@ -2204,7 +2278,7 @@
         const res = await fetch("/api/generate/stream", {
           method: "POST",
           headers,
-          body: JSON.stringify({ user_input: text }),
+          body: JSON.stringify({ user_input: text, request_id: requestId }),
           signal: activeAbortController.signal,
         });
         if (!res.ok) {
@@ -2220,13 +2294,7 @@
         const decoder = new TextDecoder();
         let buffer = "";
 
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const frames = buffer.split("\n\n");
-          buffer = frames.pop() || "";
-
+        const handleSseFrames = async (frames) => {
           for (const frame of frames) {
             const line = frame.split("\n").find((l) => l.startsWith("data: "));
             if (!line) continue;
@@ -2235,6 +2303,7 @@
               targetText += evt.text;
               scheduleReveal();
             } else if (evt.type === "done") {
+              doneReceived = true;
               finalPromptText = evt.prompt;
               targetText = evt.prompt;
               if (shownLen > targetText.length) {
@@ -2246,7 +2315,11 @@
                 activeHistoryId = evt.history_item.id;
                 setChatTitle(evt.history_item.title || text);
               }
-              await loadHistory();
+              try {
+                await loadHistory();
+              } catch {
+                /* keep completed generation displayed if history refresh transiently fails */
+              }
             } else if (evt.type === "stopped") {
               userStoppedRun = true;
               break;
@@ -2254,31 +2327,55 @@
               throw new Error(evt.message);
             }
           }
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) {
+            buffer += decoder.decode();
+            if (buffer.trim()) {
+              await handleSseFrames(buffer.split("\n\n"));
+              buffer = "";
+            }
+            break;
+          }
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split("\n\n");
+          buffer = frames.pop() || "";
+          await handleSseFrames(frames);
           if (userStoppedRun) break;
         }
+        if (!doneReceived && !userStoppedRun) {
+          throw new Error("Stream ended unexpectedly before completion.");
+        }
       } catch (err) {
-        if (rafId !== null) cancelAnimationFrame(rafId);
+        cancelPendingRender();
         bodyPre.classList.remove("typing");
         if (!(userStoppedRun || err.name === "AbortError")) {
           errorBanner.textContent = `Generation failed: ${err.message}`;
           errorBanner.style.display = "block";
         }
+        finishDrain();
       } finally {
         activeAbortController = null;
         streamFinished = true;
         if (userStoppedRun) {
-          if (rafId !== null) cancelAnimationFrame(rafId);
+          cancelPendingRender();
           bodyPre.classList.remove("typing");
           if (!bodyPre.textContent.trim()) {
             bodyPre.textContent = "Generation stopped.";
           }
+          finishDrain();
         } else if (shownLen >= targetText.length) {
           finalizeTextView();
         } else {
           scheduleReveal();
+          await drainPromise;
         }
         setGeneratingState(false);
-        userInput.focus();
+        if (document.hasFocus()) {
+          userInput.focus();
+        }
       }
     }
 

@@ -4,36 +4,26 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
-
-import torch
-from peft import PeftModel
-from transformers import (
-    AutoModelForCausalLM,
-    AutoTokenizer,
-    BitsAndBytesConfig,
-    StoppingCriteria,
-    StoppingCriteriaList,
-    TextIteratorStreamer,
-)
+from typing import TYPE_CHECKING, Any
 
 from src.common.prompts import build_chat_messages
+
+if TYPE_CHECKING:
+    import torch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BASE_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
 DEFAULT_ADAPTER_DIR = PROJECT_ROOT / "models" / "qwen2.5-1.5b-prompt-lora-v4" / "best"
 
 
-class _EventStoppingCriteria(StoppingCriteria):
-    """Stop HuggingFace generation immediately when an external threading.Event is set."""
-
-    def __init__(self, stop_event: threading.Event) -> None:
-        self.stop_event = stop_event
-
-    def __call__(self, input_ids: torch.LongTensor, scores: Any, **kwargs: Any) -> bool:
-        return self.stop_event.is_set()
+def _load_local_first(loader_fn: Callable[..., Any], pretrained_id: str, **kwargs: Any) -> Any:
+    """Load cached Hugging Face artifacts locally first, falling back to network download."""
+    try:
+        return loader_fn(pretrained_id, **kwargs, local_files_only=True)
+    except (OSError, ValueError):
+        return loader_fn(pretrained_id, **kwargs, local_files_only=False)
 
 
 class PromptGeneratorEngine:
@@ -53,6 +43,9 @@ class PromptGeneratorEngine:
                 "Train the model first or pass --adapter-dir."
             )
 
+        import torch
+
+        self._torch = torch
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         self.precision = self._resolve_precision(precision)
         self._lock = threading.Lock()
@@ -69,13 +62,28 @@ class PromptGeneratorEngine:
             return "cpu_fp32"
         if req in {"fp16", "4bit"}:
             return req
-        free_bytes, _ = torch.cuda.mem_get_info(0)
+        free_bytes, _ = self._torch.cuda.mem_get_info(0)
         free_mb = free_bytes / (1024**2)
         # Merged FP16 uses ~3.13 GB VRAM and runs ~5x faster than 4-bit dequantization.
         return "fp16" if free_mb >= 3400 else "4bit"
 
     def _load_model(self) -> tuple[Any, Any]:
-        tokenizer = AutoTokenizer.from_pretrained(self.base_model)
+        torch = self._torch
+        from peft import PeftModel
+        from transformers import (
+            AutoModelForCausalLM,
+            AutoTokenizer,
+            BitsAndBytesConfig,
+            StoppingCriteria,
+            StoppingCriteriaList,
+            TextIteratorStreamer,
+        )
+
+        self._StoppingCriteria = StoppingCriteria
+        self._StoppingCriteriaList = StoppingCriteriaList
+        self._TextIteratorStreamer = TextIteratorStreamer
+
+        tokenizer = _load_local_first(AutoTokenizer.from_pretrained, self.base_model)
         if tokenizer.pad_token is None:
             tokenizer.pad_token = tokenizer.eos_token
 
@@ -83,7 +91,8 @@ class PromptGeneratorEngine:
             torch.cuda.reset_peak_memory_stats()
 
         if self.precision == "fp16":
-            base = AutoModelForCausalLM.from_pretrained(
+            base = _load_local_first(
+                AutoModelForCausalLM.from_pretrained,
                 self.base_model,
                 dtype=torch.float16,
                 device_map={"": 0},
@@ -97,7 +106,8 @@ class PromptGeneratorEngine:
                 bnb_4bit_compute_dtype=torch.bfloat16,
                 bnb_4bit_use_double_quant=True,
             )
-            base = AutoModelForCausalLM.from_pretrained(
+            base = _load_local_first(
+                AutoModelForCausalLM.from_pretrained,
                 self.base_model,
                 quantization_config=bnb_config,
                 device_map={"": 0},
@@ -105,7 +115,11 @@ class PromptGeneratorEngine:
             )
             model = PeftModel.from_pretrained(base, str(self.adapter_dir))
         else:
-            base = AutoModelForCausalLM.from_pretrained(self.base_model, dtype=torch.float32)
+            base = _load_local_first(
+                AutoModelForCausalLM.from_pretrained,
+                self.base_model,
+                dtype=torch.float32,
+            )
             model = PeftModel.from_pretrained(base, str(self.adapter_dir))
             model = model.merge_and_unload()
 
@@ -114,7 +128,7 @@ class PromptGeneratorEngine:
 
     def get_status(self) -> dict[str, Any]:
         """Return runtime status metadata for health checks and UI display."""
-        gpu_name = torch.cuda.get_device_name(0) if self.device == "cuda" else "CPU"
+        gpu_name = self._torch.cuda.get_device_name(0) if self.device == "cuda" else "CPU"
         return {
             "offline_local": True,
             "base_model": self.base_model,
@@ -141,7 +155,15 @@ class PromptGeneratorEngine:
             build_chat_messages(cleaned), tokenize=False, add_generation_prompt=True
         )
         inputs = self.tokenizer(prompt_text, return_tensors="pt").to(self.device)
-        streamer = TextIteratorStreamer(self.tokenizer, skip_prompt=True, skip_special_tokens=True)
+        streamer = self._TextIteratorStreamer(
+            self.tokenizer, skip_prompt=True, skip_special_tokens=True
+        )
+        internal_abort = threading.Event()
+        watch_events = [ev for ev in (stop_event, internal_abort) if ev is not None]
+
+        class _MultiEventStoppingCriteria(self._StoppingCriteria):
+            def __call__(self, input_ids: Any, scores: Any, **kwargs: Any) -> bool:
+                return any(ev.is_set() for ev in watch_events)
 
         gen_kwargs: dict[str, Any] = {
             **inputs,
@@ -151,15 +173,23 @@ class PromptGeneratorEngine:
             "eos_token_id": self.tokenizer.eos_token_id,
             "pad_token_id": self.tokenizer.pad_token_id,
             "streamer": streamer,
+            "stopping_criteria": self._StoppingCriteriaList([_MultiEventStoppingCriteria()]),
         }
-        if stop_event is not None:
-            gen_kwargs["stopping_criteria"] = StoppingCriteriaList([_EventStoppingCriteria(stop_event)])
         if temperature > 0.0:
             gen_kwargs["temperature"] = float(temperature)
             gen_kwargs["top_p"] = float(top_p)
 
+        gen_error: list[BaseException] = []
+
+        def _run_generate() -> None:
+            try:
+                self.model.generate(**gen_kwargs)
+            except BaseException as exc:  # noqa: BLE001
+                gen_error.append(exc)
+                streamer.end()
+
         with self._lock:
-            thread = threading.Thread(target=self.model.generate, kwargs=gen_kwargs, daemon=True)
+            thread = threading.Thread(target=_run_generate, daemon=True)
             thread.start()
             try:
                 for chunk in streamer:
@@ -167,10 +197,18 @@ class PromptGeneratorEngine:
                         break
                     if chunk:
                         yield chunk
+            except BaseException:
+                # Signal internal abort on consumer drop/exception without mutating caller stop_event.
+                internal_abort.set()
+                raise
             finally:
-                if stop_event is not None:
-                    stop_event.set()
+                # Only stop worker if consumer stopped reading early; never set caller's stop_event.
+                if thread.is_alive() and (stop_event is None or not stop_event.is_set()):
+                    internal_abort.set()
                 thread.join()
+
+        if gen_error:
+            raise gen_error[0]
 
     def generate_prompt(
         self,

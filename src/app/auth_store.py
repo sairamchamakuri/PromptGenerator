@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -22,13 +24,20 @@ class AuthStore:
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        conn = sqlite3.connect(self.db_path, timeout=10.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         return conn
 
+    @contextmanager
+    def _transaction(self) -> Iterator[sqlite3.Connection]:
+        """Serialize SQLite access, commit cleanly, and always close connections."""
+        with self._lock, closing(self._connect()) as conn, conn:
+            yield conn
+
     def _init_schema(self) -> None:
-        with self._lock, self._connect() as conn:
+        with self._transaction() as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
             # Recreate user-profile table keyed by Firebase UID if an earlier non-Firebase table existed.
             cols = {
                 r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()
@@ -53,7 +62,8 @@ class AuthStore:
                     title TEXT NOT NULL DEFAULT '',
                     user_input TEXT NOT NULL,
                     generated_prompt TEXT NOT NULL,
-                    created_at TEXT NOT NULL
+                    created_at TEXT NOT NULL,
+                    request_id TEXT NOT NULL DEFAULT ''
                 );
                 """
             )
@@ -62,6 +72,11 @@ class AuthStore:
             }
             if hist_cols and "title" not in hist_cols:
                 conn.execute("ALTER TABLE history ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+            if hist_cols and "request_id" not in hist_cols:
+                conn.execute("ALTER TABLE history ADD COLUMN request_id TEXT NOT NULL DEFAULT ''")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_history_user_req ON history(user_id, request_id)"
+            )
 
     def upsert_firebase_user(
         self, firebase_uid: str, email: str = "", display_name: str = ""
@@ -70,7 +85,7 @@ class AuthStore:
         clean_name = (display_name or email.split("@")[0] or "User").strip()
         now = datetime.now(timezone.utc).isoformat()
 
-        with self._lock, self._connect() as conn:
+        with self._transaction() as conn:
             row = conn.execute(
                 "SELECT id, firebase_uid, email, display_name, temperature, max_new_tokens FROM users WHERE firebase_uid = ?",
                 (firebase_uid,),
@@ -112,7 +127,7 @@ class AuthStore:
         temp = max(0.0, min(0.9, round(float(temperature), 2)))
         max_tok = max(128, min(512, int(max_new_tokens)))
         clean_name = display_name.strip() if display_name is not None else ""
-        with self._lock, self._connect() as conn:
+        with self._transaction() as conn:
             if clean_name:
                 conn.execute(
                     "UPDATE users SET temperature = ?, max_new_tokens = ?, display_name = ? WHERE id = ?",
@@ -128,14 +143,44 @@ class AuthStore:
             result["display_name"] = clean_name
         return result
 
-    def add_history(self, user_id: int, user_input: str, generated_prompt: str) -> dict[str, Any]:
+    def add_history(
+        self,
+        user_id: int,
+        user_input: str,
+        generated_prompt: str,
+        request_id: str | None = None,
+    ) -> dict[str, Any]:
         now = datetime.now(timezone.utc).isoformat()
         clean_input = user_input.strip()
         clean_prompt = generated_prompt.strip()
-        with self._lock, self._connect() as conn:
+        clean_req_id = (request_id or "").strip()
+        if not clean_input or not clean_prompt:
+            raise ValueError("Cannot save empty prompt or output to history.")
+        with self._transaction() as conn:
+            if clean_req_id:
+                existing = conn.execute(
+                    """
+                    SELECT id, title, user_input, generated_prompt, created_at
+                    FROM history
+                    WHERE user_id = ? AND request_id = ?
+                    LIMIT 1
+                    """,
+                    (user_id, clean_req_id),
+                ).fetchone()
+                if existing is not None:
+                    return {
+                        "id": int(existing["id"]),
+                        "title": str(existing["title"]).strip() or str(existing["user_input"]),
+                        "user_input": str(existing["user_input"]),
+                        "generated_prompt": str(existing["generated_prompt"]),
+                        "created_at": str(existing["created_at"]),
+                    }
             cur = conn.execute(
-                "INSERT INTO history (user_id, title, user_input, generated_prompt, created_at) VALUES (?, ?, ?, ?, ?)",
-                (user_id, clean_input, clean_input, clean_prompt, now),
+                """
+                INSERT INTO history (user_id, title, user_input, generated_prompt, created_at, request_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (user_id, clean_input, clean_input, clean_prompt, now, clean_req_id),
             )
             item_id = int(cur.lastrowid)
         return {
@@ -147,7 +192,7 @@ class AuthStore:
         }
 
     def get_history(self, user_id: int, limit: int = 50) -> list[dict[str, Any]]:
-        with self._lock, self._connect() as conn:
+        with self._transaction() as conn:
             rows = conn.execute(
                 """
                 SELECT id, title, user_input, generated_prompt, created_at
@@ -174,7 +219,7 @@ class AuthStore:
         clean_title = new_title.strip()
         if not clean_title:
             return None
-        with self._lock, self._connect() as conn:
+        with self._transaction() as conn:
             cur = conn.execute(
                 "UPDATE history SET title = ? WHERE id = ? AND user_id = ?",
                 (clean_title, item_id, user_id),
@@ -197,7 +242,7 @@ class AuthStore:
 
     def delete_history_item(self, user_id: int, item_id: int) -> bool:
         """Delete a single history entry owned by user_id."""
-        with self._lock, self._connect() as conn:
+        with self._transaction() as conn:
             cur = conn.execute(
                 "DELETE FROM history WHERE id = ? AND user_id = ?",
                 (item_id, user_id),
@@ -205,7 +250,7 @@ class AuthStore:
             return cur.rowcount > 0
 
     def clear_history(self, user_id: int) -> None:
-        with self._lock, self._connect() as conn:
+        with self._transaction() as conn:
             conn.execute("DELETE FROM history WHERE user_id = ?", (user_id,))
 
     @staticmethod
